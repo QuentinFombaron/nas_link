@@ -14,6 +14,20 @@ Cette commande crée votre clé secrète dans `~/Library/Application Support/NAS
 
 Le numéro de version se trouve dans le fichier `VERSION`. Le numéro de build est calculé à partir du nombre de commits Git. Pensez à mettre à jour `VERSION` et `CHANGELOG.md` à chaque nouvelle version.
 
+## Publier une mise à jour
+
+Les copies installées vérifient une fois par jour la dernière release GitHub du dépôt, affichent ses nouveautés et l'installent en un clic. Seule une archive signée avec votre clé secrète est acceptée.
+
+1. Augmentez le numéro dans `VERSION` et ajoutez une section `## X.Y.Z` en haut de `CHANGELOG.md` : son contenu devient le texte « Nouveautés ».
+2. Faites un commit.
+3. Lancez :
+   ```
+   ./publier.sh
+   ```
+   Le script compile, signe `NASLink.zip` (fichier `NASLink.zip.sig`), pousse le commit et crée la release `vX.Y.Z` avec ces deux fichiers. Il faut l'outil `gh` connecté à GitHub.
+
+Ne changez jamais de clé secrète : les copies installées refuseraient les mises à jour (et les licences). Les copies en 1.0.0 n'ont pas encore la mise à jour intégrée : installez-leur la 1.1.0 à la main une fois.
+
 ## Compiler l'application (une seule fois, sur votre Mac)
 
 1. Décompressez le dossier `NASLink`.
@@ -74,4 +88,5 @@ Les clés sont signées avec votre clé secrète : personne ne peut en fabriquer
 - `Resources/AppIcon-v1.icns` : première icône (boîtier NAS), source `icon-v1.svg`. Pour l'utiliser : `ICON=AppIcon-v1 ./build.sh`
 - `build.sh` : script de compilation
 - `outils/licence.swift` : votre outil de licences, à ne jamais transmettre au client
-- `Sources/LicensePublicKey.swift` : créé par `licence.swift init`
+- `Sources/LicensePublicKey.swift` : clé publique créée par `licence.swift init`. Elle peut être publiée sans risque et doit rester dans le dépôt
+- `publier.sh` : publication d'une mise à jour sur GitHub

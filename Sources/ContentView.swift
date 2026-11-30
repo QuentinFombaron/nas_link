@@ -7,6 +7,8 @@ struct ContentView: View {
     @EnvironmentObject private var deps: DependencyManager
     @EnvironmentObject private var store: ConfigStore
     @EnvironmentObject private var mounts: MountManager
+    @EnvironmentObject private var updates: UpdateManager
+    @Environment(\.openWindow) private var openWindow
 
     @AppStorage(Prefs.onboardingDone) private var onboardingDone = false
     @State private var pendingDeletion: NASConfig?
@@ -76,6 +78,15 @@ struct ContentView: View {
             // Le bouton d'ajout est ici plutôt que dans la barre d'outils :
             // cela évite le saut visuel quand on ouvre ou ferme la barre latérale.
             VStack(spacing: 10) {
+                if let release = updates.available {
+                    Button {
+                        openWindow(id: "updates")
+                    } label: {
+                        Label("Mettre à jour (\(release.version))", systemImage: "arrow.down.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
                 if !deps.allReady {
                     Button {
                         model.showOnboarding = true

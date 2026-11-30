@@ -10,6 +10,11 @@ enum Prefs {
     static let showMenuBarIcon = "showMenuBarIcon"
     static let showDockIcon = "showDockIcon"
     static let createdMountFolders = "createdMountFolders"
+    static let autoCheckUpdates = "autoCheckUpdates"
+    static let lastUpdateCheck = "lastUpdateCheck"
+    static let skippedUpdateVersion = "skippedUpdateVersion"
+    static let pendingWhatsNewVersion = "pendingWhatsNewVersion"
+    static let pendingWhatsNewNotes = "pendingWhatsNewNotes"
 
     static func bool(_ key: String, default value: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) as? Bool ?? value
