@@ -1,0 +1,10 @@
+# Produits de compilation
+build/
+*.zip
+
+# macOS
+.DS_Store
+
+# Ne jamais versionner une clé secrète de licence
+cle-secrete.txt
+*.key

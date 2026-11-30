@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#2C6BE0"/>
+      <stop offset="0.55" stop-color="#173C8F"/>
+      <stop offset="1" stop-color="#0C1F52"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.22" r="0.55">
+      <stop offset="0" stop-color="#5FE3FF" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#5FE3FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="alu" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#E6ECF5"/>
+      <stop offset="1" stop-color="#BCC7D8"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9AA8BF"/>
+      <stop offset="1" stop-color="#C9D3E2"/>
+    </linearGradient>
+    <linearGradient id="bay" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E2A44"/>
+      <stop offset="1" stop-color="#2E3D5E"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#7CF0FF"/>
+      <stop offset="1" stop-color="#C6FBFF"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#030A20" flood-opacity="0.55"/>
+    </filter>
+    <filter id="ledglow" x="-200%" y="-200%" width="500%" height="500%">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+
+  <!-- Fond -->
+  <g clip-path="url(#sq)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <!-- fines lignes de réseau -->
+    <g stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="3" fill="none">
+      <path d="M100 760 C 330 700, 520 820, 924 700"/>
+      <path d="M100 820 C 360 770, 560 880, 924 780"/>
+    </g>
+  </g>
+  <rect x="100.5" y="100.5" width="823" height="823" rx="186" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="2"/>
+
+  <!-- Ondes de connexion -->
+  <g fill="none" stroke="url(#arc)" stroke-linecap="round">
+    <path d="M 640 300 A 70 70 0 0 1 710 370" stroke-width="30"/>
+    <path d="M 640 222 A 148 148 0 0 1 788 370" stroke-width="30" stroke-opacity="0.85"/>
+    <path d="M 640 144 A 226 226 0 0 1 866 370" stroke-width="30" stroke-opacity="0.6"/>
+  </g>
+  <circle cx="640" cy="370" r="22" fill="#C6FBFF"/>
+
+  <!-- Boîtier NAS --><g transform="translate(24,0)">
+  <g filter="url(#shadow)">
+    <!-- face avant -->
+    <rect x="262" y="404" width="346" height="412" rx="34" fill="url(#alu)"/>
+  </g>
+  <rect x="262" y="404" width="346" height="412" rx="34" fill="none" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="3"/>
+
+  <!-- Baies de disques -->
+  <rect x="298" y="448" width="126" height="300" rx="16" fill="url(#bay)"/>
+  <rect x="446" y="448" width="126" height="300" rx="16" fill="url(#bay)"/>
+  <g stroke="#5D6F94" stroke-width="5" stroke-linecap="round">
+    <line x1="324" y1="480" x2="398" y2="480"/>
+    <line x1="324" y1="498" x2="398" y2="498"/>
+    <line x1="472" y1="480" x2="546" y2="480"/>
+    <line x1="472" y1="498" x2="546" y2="498"/>
+  </g>
+  <rect x="340" y="712" width="42" height="12" rx="6" fill="#43537A"/>
+  <rect x="488" y="712" width="42" height="12" rx="6" fill="#43537A"/>
+
+  <!-- LED -->
+  <circle cx="312" cy="784" r="13" fill="#5FE3FF" filter="url(#ledglow)"/>
+  <circle cx="312" cy="784" r="8" fill="#B9F6FF"/>
+  <circle cx="348" cy="784" r="8" fill="#7CE38B"/>
+  <rect x="520" y="777" width="56" height="14" rx="7" fill="#AEB9CC"/></g>
+</svg>

@@ -1,0 +1,197 @@
+import SwiftUI
+import AppKit
+import Combine
+import ServiceManagement
+
+struct MenuBarView: View {
+    @EnvironmentObject private var license: LicenseManager
+    @EnvironmentObject private var deps: DependencyManager
+    @EnvironmentObject private var store: ConfigStore
+    @EnvironmentObject private var mounts: MountManager
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("NASLink")
+                .font(.headline)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+            if !license.isValid {
+                Label("NASLink n'est pas activé sur ce Mac.", systemImage: "key.fill")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            } else if store.configs.isEmpty {
+                Text("Aucun NAS configuré.")
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(store.configs) { config in
+                        MenuBarRow(config: config)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 8)
+            }
+
+            if !deps.allReady {
+                Label("Installation à terminer", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 8)
+            }
+
+            Divider()
+
+            HStack(spacing: 14) {
+                Button("Ouvrir NASLink…") {
+                    MainWindowOpener(openWindow: openWindow)()
+                }
+                SettingsLink {
+                    Text("Réglages…")
+                }
+                .simultaneousGesture(TapGesture().onEnded {
+                    NSApp.activate(ignoringOtherApps: true)
+                })
+                Spacer()
+                Button("Quitter") { NSApp.terminate(nil) }
+            }
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .frame(width: 300)
+    }
+}
+
+struct MenuBarRow: View {
+    let config: NASConfig
+    @EnvironmentObject private var mounts: MountManager
+    @State private var hovering = false
+
+    private var state: MountState { mounts.state(for: config.id) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "externaldrive.connected.to.line.below")
+                .foregroundStyle(state.isConnected ? Color.accentColor : .secondary)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(config.name).lineLimit(1)
+                Text(state.label).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if state.isConnected {
+                Button {
+                    NSWorkspace.shared.open(config.mountPoint)
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .buttonStyle(.borderless)
+                .help("Ouvrir dans le Finder")
+            }
+            if state.isBusy {
+                ProgressView().controlSize(.small).frame(width: 38)
+            } else {
+                Toggle("", isOn: Binding(
+                    get: { state.isConnected },
+                    set: { _ in mounts.toggle(config) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Color.primary.opacity(0.06) : .clear))
+        .onHover { hovering = $0 }
+        .help(failureMessage ?? config.url)
+    }
+
+    private var failureMessage: String? {
+        if case .failed(let message) = state { return message }
+        return nil
+    }
+}
+
+struct GeneralSettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var license: LicenseManager
+    @EnvironmentObject private var deps: DependencyManager
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(Prefs.openFinderOnConnect) private var openFinderOnConnect = true
+    @AppStorage(Prefs.showMenuBarIcon) private var showMenuBarIcon = true
+    @AppStorage(Prefs.showDockIcon) private var showDockIcon = true
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginError: String?
+
+    var body: some View {
+        Form {
+            Section("Général") {
+                Toggle("Ouvrir NASLink à l'ouverture de session", isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { _, enabled in
+                        do {
+                            if enabled { try SMAppService.mainApp.register() }
+                            else { try SMAppService.mainApp.unregister() }
+                            loginError = nil
+                        } catch {
+                            loginError = "Impossible de modifier ce réglage. Placez NASLink dans le dossier Applications puis réessayez."
+                            launchAtLogin = SMAppService.mainApp.status == .enabled
+                        }
+                    }
+                if let loginError {
+                    Text(loginError).font(.caption).foregroundStyle(.red)
+                }
+                Toggle("Ouvrir le Finder après la connexion", isOn: $openFinderOnConnect)
+            }
+
+            Section {
+                Toggle("Icône dans la barre des menus", isOn: $showMenuBarIcon)
+                    .disabled(!showDockIcon)
+                Toggle("Icône dans le Dock", isOn: $showDockIcon)
+                    .disabled(!showMenuBarIcon)
+                    .onChange(of: showDockIcon) { _, _ in
+                        AppVisibility.applyDockPolicy()
+                    }
+            } header: {
+                Text("Affichage")
+            } footer: {
+                Text("Au moins une des deux icônes reste affichée, pour pouvoir toujours ouvrir NASLink.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Licence") {
+                LabeledContent("Titulaire", value: license.customer ?? "Non activée")
+                LabeledContent("Code de ce Mac") {
+                    Text(license.machineCode ?? "Indisponible")
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+            }
+
+            Section("Composants") {
+                LabeledContent("rclone", value: deps.rclonePath == nil ? "Non installé" : (deps.rcloneVersion ?? "Installé"))
+                LabeledContent("fuse-t", value: deps.fuseTInstalled ? "Installé" : "Non installé")
+                HStack {
+                    Button(deps.installingRclone ? "Mise à jour…" : "Mettre à jour rclone") {
+                        Task { await deps.installRclone() }
+                    }
+                    .disabled(deps.installingRclone)
+                    Button("Revoir l'assistant") {
+                        model.showOnboarding = true
+                        MainWindowOpener(openWindow: openWindow)()
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460)
+        .padding(.vertical, 8)
+    }
+}

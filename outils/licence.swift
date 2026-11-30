@@ -1,0 +1,155 @@
+// Outil de licence NASLink, à garder pour vous : ne le donnez jamais au client.
+//
+//   xcrun swift outils/licence.swift init                    crée votre clé secrète (une seule fois)
+//   xcrun swift outils/licence.swift generer "Client" CODE   crée la clé de licence d'un Mac
+//   xcrun swift outils/licence.swift code                    affiche le code de ce Mac
+
+import Foundation
+import CryptoKit
+import IOKit
+
+let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+let projectDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let publicKeyFile = projectDir.appendingPathComponent("Sources/LicensePublicKey.swift")
+let secretDir = FileManager.default.homeDirectoryForCurrentUser
+    .appendingPathComponent("Library/Application Support/NASLink-Licences", isDirectory: true)
+let secretFile = secretDir.appendingPathComponent("cle-secrete.txt")
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data("Erreur : \(message)\n".utf8))
+    exit(1)
+}
+
+func base64URL(_ data: Data) -> String {
+    data.base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+}
+
+// Doit rester identique à MachineCode dans Sources/License.swift.
+func machineCode(fromPlatformUUID uuid: String) -> String {
+    let digest = SHA256.hash(data: Data("NASLink-machine-v1:\(uuid.uppercased())".utf8))
+    var chars: [Character] = []
+    var buffer = 0, bits = 0
+    for byte in digest.prefix(10) {
+        buffer = (buffer << 8) | Int(byte)
+        bits += 8
+        while bits >= 5 {
+            chars.append(alphabet[(buffer >> (bits - 5)) & 31])
+            bits -= 5
+        }
+    }
+    return stride(from: 0, to: chars.count, by: 4)
+        .map { String(chars[$0..<min($0 + 4, chars.count)]) }
+        .joined(separator: "-")
+}
+
+func currentPlatformUUID() -> String? {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+    guard service != 0 else { return nil }
+    defer { IOObjectRelease(service) }
+    return IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+        .takeRetainedValue() as? String
+}
+
+/// Accepte un code tapé à la main : minuscules, espaces, O à la place de 0, etc.
+func normalizeCode(_ input: String) -> String? {
+    var chars: [Character] = []
+    for char in input.uppercased() {
+        switch char {
+        case "O": chars.append("0")
+        case "I", "L": chars.append("1")
+        case _ where alphabet.contains(char): chars.append(char)
+        case "-", " ": continue
+        default: return nil
+        }
+    }
+    guard chars.count == 16 else { return nil }
+    return stride(from: 0, to: 16, by: 4).map { String(chars[$0..<$0 + 4]) }.joined(separator: "-")
+}
+
+func loadSecretKey() -> Curve25519.Signing.PrivateKey {
+    guard let text = try? String(contentsOf: secretFile, encoding: .utf8),
+          let data = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+          let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: data) else {
+        fail("clé secrète introuvable. Lancez d'abord : xcrun swift outils/licence.swift init")
+    }
+    return key
+}
+
+func writePublicKey(_ key: Curve25519.Signing.PrivateKey) {
+    let source = """
+    // Généré par outils/licence.swift. Ne pas modifier à la main.
+    enum LicensePublicKey {
+        static let base64 = "\(key.publicKey.rawRepresentation.base64EncodedString())"
+    }
+
+    """
+    do {
+        try source.write(to: publicKeyFile, atomically: true, encoding: .utf8)
+    } catch {
+        fail("impossible d'écrire \(publicKeyFile.path)")
+    }
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+
+switch args.first {
+case "init":
+    let key: Curve25519.Signing.PrivateKey
+    if FileManager.default.fileExists(atPath: secretFile.path) {
+        key = loadSecretKey()
+        print("Clé secrète existante réutilisée (les licences déjà données restent valables).")
+    } else {
+        key = Curve25519.Signing.PrivateKey()
+        try? FileManager.default.createDirectory(at: secretDir, withIntermediateDirectories: true)
+        do {
+            try key.rawRepresentation.base64EncodedString()
+                .write(to: secretFile, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: secretFile.path)
+        } catch {
+            fail("impossible d'enregistrer la clé secrète.")
+        }
+        print("Clé secrète créée : \(secretFile.path)")
+        print("Sauvegardez ce fichier : sans lui, vous ne pourrez plus créer de licences pour cette version.")
+    }
+    writePublicKey(key)
+    print("Clé publique écrite dans Sources/LicensePublicKey.swift. Vous pouvez lancer ./build.sh.")
+
+case "generer", "générer":
+    guard args.count == 3 else {
+        fail("usage : xcrun swift outils/licence.swift generer \"Nom du client\" CODE-DU-MAC")
+    }
+    let customer = args[1].trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !customer.isEmpty, !customer.contains("\n") else { fail("nom du client invalide.") }
+    guard let code = normalizeCode(args[2]) else {
+        fail("le code du Mac doit compter 16 caractères, par exemple 7K2M-9QXA-4RTB-H8CD.")
+    }
+    let message = Data("NASLink-licence-v1\n\(customer)\n\(code)".utf8)
+    guard let signature = try? loadSecretKey().signature(for: message) else { fail("signature impossible.") }
+    print("")
+    print("Client : \(customer)")
+    print("Mac    : \(code)")
+    print("")
+    print(base64URL(Data(customer.utf8)) + "." + base64URL(signature))
+    print("")
+
+case "code":
+    guard let uuid = currentPlatformUUID() else { fail("identifiant de ce Mac introuvable.") }
+    print(machineCode(fromPlatformUUID: uuid))
+
+default:
+    print("""
+    Outil de licence NASLink
+
+      xcrun swift outils/licence.swift init
+          Crée votre clé secrète (une seule fois) et prépare l'application.
+
+      xcrun swift outils/licence.swift generer "Nom du client" CODE-DU-MAC
+          Crée la clé de licence pour le Mac dont le code est affiché à l'écran d'activation.
+
+      xcrun swift outils/licence.swift code
+          Affiche le code de ce Mac, pour tester.
+    """)
+}
