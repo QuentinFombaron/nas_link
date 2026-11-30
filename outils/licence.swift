@@ -3,6 +3,7 @@
 //   xcrun swift outils/licence.swift init                    crée votre clé secrète (une seule fois)
 //   xcrun swift outils/licence.swift generer "Client" CODE   crée la clé de licence d'un Mac
 //   xcrun swift outils/licence.swift code                    affiche le code de ce Mac
+//   xcrun swift outils/licence.swift signer FICHIER.zip 1.2.0  signe une mise à jour (utilisé par publier.sh)
 
 import Foundation
 import CryptoKit
@@ -135,6 +136,31 @@ case "generer", "générer":
     print(base64URL(Data(customer.utf8)) + "." + base64URL(signature))
     print("")
 
+case "signer":
+    guard args.count == 3 else {
+        fail("usage : xcrun swift outils/licence.swift signer build/NASLink.zip 1.2.0")
+    }
+    let zipURL = URL(fileURLWithPath: args[1])
+    let version = args[2]
+    let key = loadSecretKey()
+    // Une mise à jour signée avec une autre clé serait refusée par les copies installées.
+    let committed = (try? String(contentsOf: publicKeyFile, encoding: .utf8)) ?? ""
+    guard committed.contains("\"\(key.publicKey.rawRepresentation.base64EncodedString())\"") else {
+        fail("la clé secrète ne correspond pas à Sources/LicensePublicKey.swift.")
+    }
+    guard let zip = try? Data(contentsOf: zipURL, options: .mappedIfSafe) else { fail("fichier introuvable : \(zipURL.path)") }
+    let sha = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
+    // Doit rester identique à UpdateSignature dans Sources/Updater.swift.
+    let message = Data("NASLink-update-v1\n\(version)\n\(sha)".utf8)
+    guard let signature = try? key.signature(for: message) else { fail("signature impossible.") }
+    let sigURL = zipURL.appendingPathExtension("sig")
+    do {
+        try (signature.base64EncodedString() + "\n").write(to: sigURL, atomically: true, encoding: .utf8)
+    } catch {
+        fail("impossible d'écrire \(sigURL.path)")
+    }
+    print("Mise à jour \(version) signée : \(sigURL.path)")
+
 case "code":
     guard let uuid = currentPlatformUUID() else { fail("identifiant de ce Mac introuvable.") }
     print(machineCode(fromPlatformUUID: uuid))
@@ -151,5 +177,8 @@ default:
 
       xcrun swift outils/licence.swift code
           Affiche le code de ce Mac, pour tester.
+
+      xcrun swift outils/licence.swift signer build/NASLink.zip 1.2.0
+          Signe l'archive d'une mise à jour (fait automatiquement par publier.sh).
     """)
 }

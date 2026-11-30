@@ -8,6 +8,7 @@ final class AppModel: ObservableObject {
     let store: ConfigStore
     let mounts: MountManager
     let license: LicenseManager
+    let updates = UpdateManager()
 
     @Published var selection: UUID?
     @Published var showOnboarding = false
@@ -42,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = self.model
+        model.updates.startAutomaticChecks()
         Task {
             await model.mounts.syncWithSystem(model.store.configs)
             guard model.deps.allReady, model.license.isValid else { return }
@@ -73,6 +75,7 @@ struct NASLinkApp: App {
         Window("NASLink", id: "main") {
             RootView()
                 .withAppModel(appDelegate.model)
+                .modifier(UpdateWindowOpener(updates: appDelegate.model.updates))
                 .frame(minWidth: 760, minHeight: 520)
         }
         .defaultSize(width: 880, height: 620)
@@ -80,13 +83,24 @@ struct NASLinkApp: App {
             CommandGroup(replacing: .newItem) {
                 AddNASCommand(model: appDelegate.model)
             }
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommand(updates: appDelegate.model.updates)
+            }
         }
+
+        Window("Mises à jour", id: "updates") {
+            UpdateView()
+                .withAppModel(appDelegate.model)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
 
         MenuBarExtra(isInserted: $showMenuBarIcon) {
             MenuBarView()
                 .withAppModel(appDelegate.model)
         } label: {
             MenuBarIcon(mounts: appDelegate.model.mounts)
+                .modifier(UpdateWindowOpener(updates: appDelegate.model.updates))
         }
         .menuBarExtraStyle(.window)
 
@@ -105,6 +119,7 @@ extension View {
             .environmentObject(model.store)
             .environmentObject(model.mounts)
             .environmentObject(model.license)
+            .environmentObject(model.updates)
     }
 }
 

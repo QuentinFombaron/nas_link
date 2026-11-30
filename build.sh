@@ -85,4 +85,4 @@ echo ""
 echo "Terminé : NASLink $VERSION (build $BUILD_NUMBER)"
 echo "  Application : $APP_DIR"
 echo "  Archive à transmettre : $BUILD_DIR/$APP_NAME.zip"
-open "$BUILD_DIR"
+if [ -z "${NO_OPEN:-}" ]; then open "$BUILD_DIR"; fi

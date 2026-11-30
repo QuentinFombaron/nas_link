@@ -5,6 +5,7 @@ import ServiceManagement
 
 struct MenuBarView: View {
     @EnvironmentObject private var license: LicenseManager
+    @EnvironmentObject private var updates: UpdateManager
     @EnvironmentObject private var deps: DependencyManager
     @EnvironmentObject private var store: ConfigStore
     @EnvironmentObject private var mounts: MountManager
@@ -45,6 +46,19 @@ struct MenuBarView: View {
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 8)
+            }
+
+            if let release = updates.available {
+                Button {
+                    openWindow(id: "updates")
+                    NSApp.activate(ignoringOtherApps: true)
+                } label: {
+                    Label("Mise à jour disponible : \(release.version)", systemImage: "arrow.down.circle.fill")
+                        .font(.callout)
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
             }
 
             Divider()
@@ -124,7 +138,9 @@ struct GeneralSettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var license: LicenseManager
     @EnvironmentObject private var deps: DependencyManager
+    @EnvironmentObject private var updates: UpdateManager
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(Prefs.autoCheckUpdates) private var autoCheckUpdates = true
     @AppStorage(Prefs.openFinderOnConnect) private var openFinderOnConnect = true
     @AppStorage(Prefs.showMenuBarIcon) private var showMenuBarIcon = true
     @AppStorage(Prefs.showDockIcon) private var showDockIcon = true
@@ -164,6 +180,27 @@ struct GeneralSettingsView: View {
             } footer: {
                 Text("Au moins une des deux icônes reste affichée, pour pouvoir toujours ouvrir NASLink.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section("Mises à jour") {
+                LabeledContent("Version", value: "\(updates.currentVersion) (build \(AppVersion.build))")
+                Toggle("Rechercher automatiquement les mises à jour", isOn: $autoCheckUpdates)
+                HStack {
+                    Button(updates.available.map { "Installer la version \($0.version)…" } ?? "Rechercher maintenant") {
+                        openWindow(id: "updates")
+                        NSApp.activate(ignoringOtherApps: true)
+                        if updates.available == nil {
+                            Task { await updates.check(userInitiated: true) }
+                        }
+                    }
+                    .disabled(updates.isBusy)
+                    Spacer()
+                    if let lastCheck = updates.lastCheck {
+                        Text("Dernière vérification : \(lastCheck.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Section("Licence") {

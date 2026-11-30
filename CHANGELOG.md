@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 1.1.0
+
+- Mises à jour intégrées : NASLink vérifie chaque jour s'il existe une nouvelle version, affiche ses nouveautés et l'installe en un clic.
+- Chaque mise à jour est signée par l'éditeur : une archive modifiée ou provenant d'ailleurs est refusée.
+- Menu « Rechercher les mises à jour… » et réglages des mises à jour.
+
 ## 1.0.0
 
 - Montage d'un ou plusieurs NAS Synology en WebDAV dans le Finder, via rclone et fuse-t.
