@@ -1,5 +1,10 @@
 # Historique des versions
 
+## 1.2.1
+
+- **Avant d'installer cette mise à jour, déconnectez vos NAS.** Sinon, NASLink peut rester bloqué sur « Installation… ». Si c'est le cas, forcez-le à quitter (⌥⌘Échap) : la nouvelle version s'ouvre ensuite.
+- Correction : la mise à jour depuis l'application ne bloque plus lorsqu'un NAS est connecté.
+
 ## 1.2.0
 
 - Panneau « À propos » : éditeur, contact du support, titulaire de la licence et composants utilisés (rclone, fuse-t). Accessible depuis le menu NASLink et depuis les réglages.
