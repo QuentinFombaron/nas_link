@@ -1,0 +1,65 @@
+NASLink – Licence propriétaire
+
+Copyright © 2026 Quentin Fombaron EI. Tous droits réservés.
+Contact : quentin@fombaron.fr
+
+1. Titulaire des droits
+
+NASLink (code source, application compilée, icônes et documentation) est la
+propriété exclusive de Quentin Fombaron, entrepreneur individuel (ci-après
+« l'Éditeur »). Ce logiciel n'est pas un logiciel libre ni open source.
+
+2. Code consultable
+
+Le code source est rendu public uniquement pour permettre sa consultation.
+Le fait qu'il soit visible ne confère aucun droit d'utilisation, de copie,
+de modification ou de distribution, sauf ce qui est expressément prévu
+ci-dessous.
+
+La copie du dépôt au sein de GitHub (« fork »), que permettent les
+conditions d'utilisation de GitHub, ne donne aucun autre droit que celui de
+consulter le code sur GitHub.
+
+3. Utilisation
+
+L'utilisation de NASLink est réservée aux clients ayant acquis une licence
+auprès de l'Éditeur. Chaque licence est attribuée à un client et à un Mac.
+
+4. Interdictions
+
+Sauf accord écrit préalable de l'Éditeur, il est interdit :
+- d'utiliser NASLink sans licence valide ;
+- de copier, modifier, adapter, traduire ou compiler le code source pour un
+  autre usage que sa consultation ;
+- de distribuer, publier, vendre, louer, prêter ou sous-licencier NASLink ou
+  toute version modifiée ou dérivée ;
+- de supprimer, contourner ou désactiver la vérification de licence, ou de
+  diffuser un moyen de le faire ;
+- de retirer les mentions de droits d'auteur.
+
+Ces interdictions s'appliquent sous réserve des droits que la loi accorde à
+l'utilisateur légitime et qui ne peuvent pas être écartés par contrat
+(articles L122-6-1 et suivants du Code de la propriété intellectuelle).
+
+5. Contributions
+
+Les contributions extérieures (pull requests) ne sont pas acceptées.
+Pour signaler un problème ou faire une suggestion, écrivez à
+quentin@fombaron.fr.
+
+6. Composants tiers
+
+NASLink installe et utilise rclone (https://rclone.org) et fuse-t
+(https://www.fuse-t.org). Ces composants ne sont pas inclus dans ce dépôt :
+ils sont téléchargés depuis leurs sites officiels et restent soumis à leurs
+propres licences.
+
+7. Garantie et responsabilité
+
+Dans les limites permises par la loi, NASLink est fourni en l'état, sans
+garantie d'aucune sorte. Les conditions de vente conclues avec chaque client
+prévalent sur le présent article.
+
+8. Droit applicable
+
+La présente licence est soumise au droit français.

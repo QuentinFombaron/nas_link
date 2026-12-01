@@ -2,6 +2,8 @@
 
 Application macOS qui monte un NAS Synology (WebDAV) dans le Finder, en un clic, grâce à rclone et fuse-t.
 
+© 2026 Quentin Fombaron EI. Tous droits réservés. Logiciel propriétaire : le code est public pour consultation seulement. Son utilisation nécessite une licence, et toute copie, modification ou redistribution est interdite sans accord écrit. Les contributions extérieures ne sont pas acceptées. Voir [LICENSE](LICENSE). Contact : quentin@fombaron.fr
+
 ## Préparer les licences (une seule fois)
 
 Dans le Terminal, depuis le dossier `NASLink` :

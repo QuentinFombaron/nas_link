@@ -12,26 +12,30 @@ struct ContentView: View {
 
     @AppStorage(Prefs.onboardingDone) private var onboardingDone = false
     @State private var pendingDeletion: NASConfig?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebar
                 .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 300)
+                // Le bouton système est rangé dans la barre latérale : à l'ouverture, elle est
+                // d'abord trop étroite et macOS l'affiche un instant dans un menu « >> ».
+                // On le remplace par un bouton placé côté contenu, qui a toujours la place.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
-            if let id = model.selection, let config = store.configs.first(where: { $0.id == id }) {
-                NASDetailView(
-                    config: Binding(
-                        get: { store.configs.first(where: { $0.id == id }) ?? config },
-                        set: { newValue in
-                            if let i = store.configs.firstIndex(where: { $0.id == id }) {
-                                store.configs[i] = newValue
+            detail
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            withAnimation {
+                                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
                             }
-                        }),
-                    onDelete: { pendingDeletion = config })
-                    .id(id)
-            } else {
-                EmptyStateView(hasNAS: !store.configs.isEmpty, add: model.addNAS)
-            }
+                        } label: {
+                            Label("Barre latérale", systemImage: "sidebar.left")
+                        }
+                        .help(columnVisibility == .detailOnly ? "Afficher la barre latérale" : "Masquer la barre latérale")
+                    }
+                }
         }
         .sheet(isPresented: $model.showOnboarding) {
             OnboardingView(onFinish: {
@@ -53,6 +57,24 @@ struct ContentView: View {
         .onAppear {
             if !onboardingDone || !deps.allReady { model.showOnboarding = true }
             if model.selection == nil { model.selection = store.configs.first?.id }
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let id = model.selection, let config = store.configs.first(where: { $0.id == id }) {
+            NASDetailView(
+                config: Binding(
+                    get: { store.configs.first(where: { $0.id == id }) ?? config },
+                    set: { newValue in
+                        if let i = store.configs.firstIndex(where: { $0.id == id }) {
+                            store.configs[i] = newValue
+                        }
+                    }),
+                onDelete: { pendingDeletion = config })
+                .id(id)
+        } else {
+            EmptyStateView(hasNAS: !store.configs.isEmpty, add: model.addNAS)
         }
     }
 

@@ -70,6 +70,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Quentin Fombaron EI. Tous droits réservés.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

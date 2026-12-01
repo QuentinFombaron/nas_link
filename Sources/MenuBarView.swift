@@ -226,6 +226,22 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
+
+            Section("À propos") {
+                LabeledContent("Éditeur", value: AppAbout.publisher)
+                LabeledContent("Support") {
+                    Link(AppAbout.supportEmail, destination: URL(string: "mailto:\(AppAbout.supportEmail)")!)
+                }
+                HStack {
+                    Text(AppAbout.copyright)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("À propos de NASLink…") {
+                        AppAbout.show(customer: license.customer)
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 460)

@@ -20,6 +20,10 @@ struct NASDetailView: View {
 
     private var state: MountState { mounts.state(for: config.id) }
 
+    /// Les réglages de connexion ne servent qu'au montage, et le nom donne l'emplacement du dossier
+    /// monté : on ne les modifie pas pendant que le NAS est connecté.
+    private var locked: Bool { state.isConnected || state.isBusy }
+
     var body: some View {
         Form {
             Section { header }
@@ -38,17 +42,20 @@ struct NASDetailView: View {
             }
 
             Section {
-                TextField("Nom", text: $config.name, prompt: Text("NasPatrimelle"))
-                TextField("Adresse WebDAV", text: $config.url, prompt: Text("https://monnas.synology.me:5006"))
-                    .autocorrectionDisabled()
-                TextField("Utilisateur", text: $config.username)
-                    .textContentType(.username)
-                    .autocorrectionDisabled()
-                SecureField("Mot de passe", text: $password)
-                    .textContentType(.password)
-                    .onChange(of: password) { _, newValue in
-                        schedulePasswordSave(newValue)
-                    }
+                Group {
+                    TextField("Nom", text: $config.name, prompt: Text("NasPatrimelle"))
+                    TextField("Adresse WebDAV", text: $config.url, prompt: Text("https://monnas.synology.me:5006"))
+                        .autocorrectionDisabled()
+                    TextField("Utilisateur", text: $config.username)
+                        .textContentType(.username)
+                        .autocorrectionDisabled()
+                    SecureField("Mot de passe", text: $password)
+                        .textContentType(.password)
+                        .onChange(of: password) { _, newValue in
+                            schedulePasswordSave(newValue)
+                        }
+                }
+                .disabled(locked)
             } header: {
                 Text("Connexion")
             } footer: {
@@ -58,6 +65,7 @@ struct NASDetailView: View {
             Section {
                 TextField("Dossier du NAS", text: $config.remotePath, prompt: Text("Facultatif, ex. : Photos"))
                     .autocorrectionDisabled()
+                    .disabled(locked)
                 Toggle("Se connecter au lancement de NASLink", isOn: $config.autoConnect)
                 HStack {
                     Button {
@@ -80,23 +88,24 @@ struct NASDetailView: View {
             Section {
                 DisclosureGroup("Réglages avancés", isExpanded: $showAdvanced) {
                     AdvancedSettingsForm(settings: $config.advanced)
+                        .disabled(locked)
                     HStack {
                         Button(cacheCleared ? "Cache vidé" : "Vider le cache") {
                             cacheCleared = mounts.clearCache(config)
                         }
-                        .disabled(state.isConnected || state.isBusy)
+                        .disabled(locked)
                         .help("Disponible quand le NAS est déconnecté.")
                         Spacer()
                         Button("Rétablir les valeurs par défaut") {
                             config.advanced = AdvancedSettings()
                         }
+                        .disabled(locked)
                     }
                     .padding(.top, 6)
                 }
             } footer: {
-                if state.isConnected {
-                    Text("Les modifications s'appliqueront à la prochaine connexion.")
-                        .font(.caption).foregroundStyle(.secondary)
+                if locked {
+                    lockedNotice
                 }
             }
 
@@ -178,10 +187,17 @@ struct NASDetailView: View {
             && !store.hasFolderConflict(config)
     }
 
+    private var lockedNotice: some View {
+        Label("Pour modifier ces réglages, déconnectez d'abord ce NAS.", systemImage: "lock.fill")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
     @ViewBuilder
     private var footerText: some View {
         let hasTypedURL = !config.trimmedURL.isEmpty && config.trimmedURL != "https://"
-        if store.hasFolderConflict(config) {
+        if locked {
+            lockedNotice
+        } else if store.hasFolderConflict(config) {
             Text("Un autre NAS utilise déjà le nom « \(config.folderName) ». Choisissez un nom différent.")
                 .foregroundStyle(.red).font(.caption)
         } else if let issue = config.folderIssue {

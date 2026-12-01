@@ -83,6 +83,11 @@ struct NASLinkApp: App {
             CommandGroup(replacing: .newItem) {
                 AddNASCommand(model: appDelegate.model)
             }
+            CommandGroup(replacing: .appInfo) {
+                Button("À propos de NASLink") {
+                    AppAbout.show(customer: appDelegate.model.license.customer)
+                }
+            }
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updates: appDelegate.model.updates)
             }
