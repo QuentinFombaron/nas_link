@@ -1,5 +1,12 @@
 # Historique des versions
 
+## 1.2.0
+
+- Panneau « À propos » : éditeur, contact du support, titulaire de la licence et composants utilisés (rclone, fuse-t). Accessible depuis le menu NASLink et depuis les réglages.
+- Les réglages de connexion d'un NAS sont verrouillés tant qu'il est connecté : déconnectez-le pour les modifier.
+- Le bouton d'affichage de la barre latérale ne disparaît plus dans un menu « >> » à l'ouverture de la fenêtre.
+- Licence propriétaire : le code est consultable, l'utilisation demande une licence achetée.
+
 ## 1.1.0
 
 - Mises à jour intégrées : NASLink vérifie chaque jour s'il existe une nouvelle version, affiche ses nouveautés et l'installe en un clic.
