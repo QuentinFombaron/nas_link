@@ -75,6 +75,9 @@ final class UpdateManager: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var available: ReleaseInfo?
     @Published private(set) var lastCheck: Date?
+    /// Date du premier échec depuis la dernière vérification réussie, et message de l'échec le plus récent.
+    @Published private(set) var failingSince: Date?
+    @Published private(set) var lastFailure: String?
     /// Notes de la version installée, affichées une fois après une mise à jour.
     @Published private(set) var whatsNew: String?
 
@@ -90,8 +93,10 @@ final class UpdateManager: ObservableObject {
     private var automaticTask: Task<Void, Never>?
 
     init() {
-        lastCheck = UserDefaults.standard.object(forKey: Prefs.lastUpdateCheck) as? Date
         let defaults = UserDefaults.standard
+        lastCheck = defaults.object(forKey: Prefs.lastUpdateCheck) as? Date
+        failingSince = defaults.object(forKey: Prefs.updateFailingSince) as? Date
+        lastFailure = defaults.string(forKey: Prefs.lastUpdateError)
         if let version = defaults.string(forKey: Prefs.pendingWhatsNewVersion) {
             if version == currentVersion {
                 whatsNew = defaults.string(forKey: Prefs.pendingWhatsNewNotes) ?? ""
@@ -103,6 +108,35 @@ final class UpdateManager: ObservableObject {
     }
 
     func dismissWhatsNew() { whatsNew = nil }
+
+    /// Nombre de jours sans vérification réussie, au-delà duquel la barre des menus le signale.
+    static let failureWarningDays = 30
+
+    /// Vrai si les mises à jour échouent depuis longtemps (dépôt déplacé, réseau filtré…).
+    var hasLongFailure: Bool {
+        guard let failingSince else { return false }
+        return Date().timeIntervalSince(failingSince) > Double(Self.failureWarningDays) * 24 * 3600
+    }
+
+    private func recordSuccess() {
+        lastCheck = Date()
+        failingSince = nil
+        lastFailure = nil
+        let defaults = UserDefaults.standard
+        defaults.set(lastCheck, forKey: Prefs.lastUpdateCheck)
+        defaults.removeObject(forKey: Prefs.updateFailingSince)
+        defaults.removeObject(forKey: Prefs.lastUpdateError)
+    }
+
+    private func recordFailure(_ message: String) {
+        let defaults = UserDefaults.standard
+        if failingSince == nil {
+            failingSince = Date()
+            defaults.set(failingSince, forKey: Prefs.updateFailingSince)
+        }
+        lastFailure = message
+        defaults.set(message, forKey: Prefs.lastUpdateError)
+    }
 
     func skip(_ release: ReleaseInfo) {
         UserDefaults.standard.set(release.version, forKey: Prefs.skippedUpdateVersion)
@@ -140,8 +174,7 @@ final class UpdateManager: ObservableObject {
         phase = .checking
         do {
             let release = try await Self.fetchLatestRelease()
-            lastCheck = Date()
-            UserDefaults.standard.set(lastCheck, forKey: Prefs.lastUpdateCheck)
+            recordSuccess()
 
             guard let release, AppVersion.isNewer(release.version, than: currentVersion) else {
                 available = nil
@@ -160,8 +193,10 @@ final class UpdateManager: ObservableObject {
                 }
             }
         } catch {
-            Log.error("Vérification des mises à jour : \(error.localizedDescription)", .update)
-            phase = userInitiated ? .failed(error.localizedDescription) : .idle
+            let message = NetworkErrors.describe(error, service: "GitHub")
+            Log.error("Vérification des mises à jour : \(message)", .update)
+            recordFailure(message)
+            phase = userInitiated ? .failed(message) : .idle
         }
     }
 
@@ -175,9 +210,12 @@ final class UpdateManager: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200: break
-        case 404: return nil // Aucune version publiée.
+        case 404:
+            // Des versions sont publiées depuis la 1.0.0 : une absence veut dire que le dépôt
+            // a été renommé, rendu privé ou supprimé. Les copies installées ne peuvent plus se mettre à jour.
+            throw NASLinkError("La source des mises à jour est introuvable (github.com/\(repository)). Contactez le support pour recevoir la dernière version.")
         case 403, 429: throw NASLinkError("GitHub limite les vérifications pour le moment. Réessayez dans une heure.")
-        default: throw NASLinkError("Impossible de joindre GitHub pour vérifier les mises à jour.")
+        case let status: throw NASLinkError(NetworkErrors.describe(status: status, service: "GitHub"))
         }
 
         struct Release: Decodable {
@@ -193,7 +231,9 @@ final class UpdateManager: ObservableObject {
         }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let release = try decoder.decode(Release.self, from: data)
+        guard let release = try? decoder.decode(Release.self, from: data) else {
+            throw NASLinkError("Réponse illisible de GitHub. Un proxy du réseau modifie peut-être les échanges. Réessayez plus tard.")
+        }
 
         func assetURL(_ name: String) -> (URL, Int)? {
             guard let asset = release.assets.first(where: { $0.name == name }),
@@ -247,18 +287,23 @@ final class UpdateManager: ObservableObject {
 
             // 1. Signature (quelques dizaines d'octets).
             let (sigData, sigResponse) = try await URLSession.shared.data(from: release.signatureURL)
-            guard (sigResponse as? HTTPURLResponse)?.statusCode == 200, sigData.count < 1024,
+            let sigStatus = (sigResponse as? HTTPURLResponse)?.statusCode
+            guard sigStatus == 200 else {
+                throw NASLinkError(NetworkErrors.describe(status: sigStatus, service: "GitHub"))
+            }
+            guard sigData.count < 1024,
                   let sigText = String(data: sigData, encoding: .utf8),
                   let signature = Data(base64Encoded: sigText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                throw NASLinkError("Signature de la mise à jour introuvable.")
+                throw NASLinkError("La signature de la mise à jour est illisible. Installation annulée.")
             }
 
             // 2. Archive.
             let (tempZip, zipResponse) = try await URLSession.shared.download(from: release.zipURL)
             let zip = work.appendingPathComponent(Self.zipName)
             try fm.moveItem(at: tempZip, to: zip)
-            guard (zipResponse as? HTTPURLResponse)?.statusCode == 200 else {
-                throw NASLinkError("Le téléchargement de la mise à jour a échoué.")
+            let zipStatus = (zipResponse as? HTTPURLResponse)?.statusCode
+            guard zipStatus == 200 else {
+                throw NASLinkError(NetworkErrors.describe(status: zipStatus, service: "GitHub"))
             }
 
             // 3. Empreinte et signature : seule une archive signée avec votre clé secrète est acceptée.
@@ -301,11 +346,12 @@ final class UpdateManager: ObservableObject {
             Log.flush()
             try relaunch(appURL)
         } catch {
-            Log.error("Installation de la mise à jour : \(error.localizedDescription)", .update)
+            let message = NetworkErrors.describe(error, service: "GitHub")
+            Log.error("Installation de la mise à jour : \(message)", .update)
             if let staging { try? fm.removeItem(at: staging) }
             UserDefaults.standard.removeObject(forKey: Prefs.pendingWhatsNewVersion)
             UserDefaults.standard.removeObject(forKey: Prefs.pendingWhatsNewNotes)
-            phase = .failed(error.localizedDescription)
+            phase = .failed(message)
         }
     }
 

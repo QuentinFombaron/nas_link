@@ -52,52 +52,48 @@ final class DependencyManager: ObservableObject {
 
     // MARK: rclone
 
-    /// Télécharge la version officielle de rclone et vérifie son empreinte SHA-256
-    /// avant de l'installer dans le dossier de NASLink.
-    func installRclone() async {
+    /// Vrai si la copie de rclone installée par NASLink n'est pas la version validée.
+    var rcloneNeedsAlignment: Bool {
+        rclonePath == AppPaths.bundledRclone.path
+            && rcloneVersion != nil && rcloneVersion != RcloneRelease.version
+    }
+
+    /// Installe la version validée de rclone si la copie de NASLink en a une autre,
+    /// par exemple après une mise à jour de NASLink qui change de version.
+    /// Sans bruit : en cas d'échec (pas d'Internet), on réessaiera au prochain lancement.
+    func alignRcloneIfNeeded() async {
+        guard !installingRclone, rclonePath == AppPaths.bundledRclone.path else { return }
+        let result = await Shell.run(AppPaths.bundledRclone.path, ["version"], timeout: 10)
+        guard let installed = Self.parseVersion(result.stdout), installed != RcloneRelease.version else { return }
+        Log.info("rclone \(installed) installé, passage à la version validée \(RcloneRelease.version)", .deps)
+        await installRclone(silent: true)
+    }
+
+    /// Télécharge la version validée de rclone, vérifie son empreinte SHA-256
+    /// (inscrite dans NASLink) puis l'installe dans le dossier de NASLink.
+    func installRclone(silent: Bool = false) async {
         installingRclone = true
-        lastError = nil
+        if !silent { lastError = nil }
         defer { installingRclone = false }
 
-        #if arch(arm64)
-        let arch = "arm64"
-        #else
-        let arch = "amd64"
-        #endif
+        let version = RcloneRelease.version
+        let fileName = RcloneRelease.fileName
+        let expected = RcloneRelease.sha256
 
         do {
-            let base = URL(string: "https://downloads.rclone.org")!
-
-            // 1. Dernière version publiée.
-            let versionText = try await Self.fetchText(base.appendingPathComponent("version.txt"))
-            guard let version = Self.parseVersion(versionText) else {
-                throw NASLinkError("Version de rclone introuvable.")
-            }
-            let fileName = "rclone-\(version)-osx-\(arch).zip"
-            let releaseDir = base.appendingPathComponent(version)
-
-            // 2. Empreinte officielle de l'archive.
-            let sums = try await Self.fetchText(releaseDir.appendingPathComponent("SHA256SUMS"))
-            guard let expected = sums.split(separator: "\n")
-                .map({ $0.split(whereSeparator: { $0.isWhitespace }) })
-                .first(where: { $0.count == 2 && $0[1] == fileName })?
-                .first.map({ String($0).lowercased() }) else {
-                throw NASLinkError("Empreinte de rclone introuvable.")
-            }
-
-            // 3. Téléchargement et comparaison.
-            let (zip, response) = try await URLSession.shared.download(from: releaseDir.appendingPathComponent(fileName))
+            // 1. Téléchargement : site officiel, puis GitHub en secours.
+            //    L'empreinte est fixée dans NASLink : la source n'a donc pas d'importance.
+            let zip = try await Self.downloadFirstAvailable(RcloneRelease.downloadURLs)
             defer { try? FileManager.default.removeItem(at: zip) }
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw NASLinkError("Le téléchargement de rclone a échoué.")
-            }
+
+            // 2. Comparaison avec l'empreinte validée.
             let digest = SHA256.hash(data: try Data(contentsOf: zip, options: .mappedIfSafe))
             let actual = digest.map { String(format: "%02x", $0) }.joined()
             guard actual == expected else {
-                throw NASLinkError("Le fichier téléchargé ne correspond pas à l'empreinte officielle. Installation annulée.")
+                throw NASLinkError("Le fichier téléchargé ne correspond pas à l'empreinte officielle de rclone \(version). Installation annulée par sécurité.")
             }
 
-            // 4. Extraction.
+            // 3. Extraction.
             let workDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: workDir) }
@@ -114,33 +110,51 @@ final class DependencyManager: ObservableObject {
             }
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
 
-            // 5. Contrôle de la version avant de remplacer l'ancienne copie.
+            // 4. Contrôle de la version avant de remplacer l'ancienne copie.
             let check = await Shell.run(binary.path, ["version"], timeout: 15)
             guard check.status == 0, Self.parseVersion(check.stdout) == version else {
                 throw NASLinkError("Le programme rclone téléchargé ne démarre pas correctement.")
             }
 
+            // Un NAS connecté garde l'ancienne copie en mémoire jusqu'à sa déconnexion.
             let destination = AppPaths.bundledRclone
             if FileManager.default.fileExists(atPath: destination.path) {
                 _ = try FileManager.default.replaceItemAt(destination, withItemAt: binary)
             } else {
                 try FileManager.default.moveItem(at: binary, to: destination)
             }
-            Log.info("rclone installé", .deps)
+            Log.info("rclone \(version) installé", .deps)
             refresh()
         } catch {
-            Log.error("Installation de rclone : \(error.localizedDescription)", .deps)
-            lastError = error.localizedDescription
+            let message = NetworkErrors.describe(error, service: "le site de rclone")
+            Log.error("Installation de rclone : \(message)", .deps)
+            if !silent { lastError = message }
         }
     }
 
-    private static func fetchText(_ url: URL) async throws -> String {
-        let (data, response) = try await URLSession.shared.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200,
-              let text = String(data: data, encoding: .utf8) else {
-            throw NASLinkError("Impossible de joindre \(url.host ?? "le serveur").")
+    /// Essaie chaque adresse dans l'ordre et renvoie le premier fichier téléchargé.
+    /// En cas d'échec partout, l'erreur de la première adresse est la plus parlante.
+    private static func downloadFirstAvailable(_ sources: [(url: URL, service: String)]) async throws -> URL {
+        var firstError: Error?
+        for (url, service) in sources {
+            do {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 30
+                let (file, response) = try await URLSession.shared.download(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode
+                guard status == 200 else {
+                    try? FileManager.default.removeItem(at: file)
+                    throw NASLinkError(NetworkErrors.describe(status: status, service: service))
+                }
+                return file
+            } catch {
+                Log.error("Téléchargement depuis \(url.host ?? "?") : \(error.localizedDescription)", .deps)
+                if firstError == nil { firstError = NASLinkError(NetworkErrors.describe(error, service: service)) }
+                // Sans Internet, inutile d'essayer l'adresse suivante.
+                if NetworkErrors.isOffline(error) { break }
+            }
         }
-        return text
+        throw firstError ?? NASLinkError("Téléchargement impossible.")
     }
 
     // MARK: fuse-t
@@ -155,7 +169,12 @@ final class DependencyManager: ObservableObject {
         do {
             var request = URLRequest(url: URL(string: "https://api.github.com/repos/macos-fuse-t/fuse-t/releases/latest")!)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let (data, _) = try await URLSession.shared.data(for: request)
+            request.timeoutInterval = 20
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            guard status == 200 else {
+                throw NASLinkError(NetworkErrors.describe(status: status, service: "GitHub (fuse-t)"))
+            }
 
             struct Release: Decodable {
                 struct Asset: Decodable {
@@ -168,14 +187,19 @@ final class DependencyManager: ObservableObject {
                 }
                 let assets: [Asset]
             }
-            let release = try JSONDecoder().decode(Release.self, from: data)
-            guard let asset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".pkg") }),
+            guard let release = try? JSONDecoder().decode(Release.self, from: data),
+                  let asset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".pkg") }),
                   let pkgURL = URL(string: asset.browserDownloadURL),
                   pkgURL.scheme == "https", pkgURL.host == "github.com" else {
-                throw NASLinkError("Installeur de fuse-t introuvable.")
+                throw NASLinkError("Installeur de fuse-t introuvable sur GitHub.")
             }
 
-            let (temp, _) = try await URLSession.shared.download(from: pkgURL)
+            let (temp, pkgResponse) = try await URLSession.shared.download(from: pkgURL)
+            let pkgStatus = (pkgResponse as? HTTPURLResponse)?.statusCode
+            guard pkgStatus == 200 else {
+                try? FileManager.default.removeItem(at: temp)
+                throw NASLinkError(NetworkErrors.describe(status: pkgStatus, service: "GitHub (fuse-t)"))
+            }
             let safeName = (asset.name as NSString).lastPathComponent
             let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             let destination = downloads.appendingPathComponent(safeName)
@@ -189,9 +213,15 @@ final class DependencyManager: ObservableObject {
             }
             NSWorkspace.shared.open(destination)
         } catch {
-            Log.error("Installation de fuse-t : \(error.localizedDescription)", .deps)
-            lastError = error.localizedDescription + " Vous pouvez aussi le télécharger depuis la page officielle."
-            openFuseTReleasesPage()
+            let message = NetworkErrors.describe(error, service: "GitHub (fuse-t)")
+            Log.error("Installation de fuse-t : \(message)", .deps)
+            if NetworkErrors.isOffline(error) {
+                // Sans Internet, la page officielle ne s'ouvrirait pas non plus.
+                lastError = message
+            } else {
+                lastError = message + " Vous pouvez aussi le télécharger depuis la page officielle, qui vient de s'ouvrir."
+                openFuseTReleasesPage()
+            }
         }
     }
 
@@ -226,5 +256,32 @@ final class DependencyManager: ObservableObject {
             if let url = URL(string: string), NSWorkspace.shared.open(url) { return }
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+    }
+}
+
+// MARK: - Version validée de rclone
+
+/// Version de rclone testée avec NASLink. Pour en changer : testez la nouvelle version,
+/// puis remplacez le numéro et les deux empreintes ci-dessous par celles du fichier
+/// SHA256SUMS officiel (https://downloads.rclone.org/vX.Y.Z/SHA256SUMS).
+/// Les copies installées passeront à cette version au lancement suivant leur mise à jour.
+enum RcloneRelease {
+    static let version = "v1.76.0"
+
+    #if arch(arm64)
+    static let arch = "arm64"
+    static let sha256 = "e72dc90b70f4947a7b72b61bde4a4fbba5777b2874fb448951ffdde67ebd0ab7"
+    #else
+    static let arch = "amd64"
+    static let sha256 = "4f5835733d52b818340f97b1fc0348a70461534d123363a183ca2b660219595a"
+    #endif
+
+    static var fileName: String { "rclone-\(version)-osx-\(arch).zip" }
+
+    static var downloadURLs: [(url: URL, service: String)] {
+        [
+            (URL(string: "https://downloads.rclone.org/\(version)/\(fileName)")!, "le site de rclone"),
+            (URL(string: "https://github.com/rclone/rclone/releases/download/\(version)/\(fileName)")!, "GitHub"),
+        ]
     }
 }

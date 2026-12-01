@@ -59,6 +59,19 @@ struct MenuBarView: View {
                 .buttonStyle(.borderless)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)
+            } else if updates.hasLongFailure {
+                SettingsLink {
+                    Label("Mises à jour impossibles depuis plus de \(UpdateManager.failureWarningDays) jours", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+                .buttonStyle(.borderless)
+                .simultaneousGesture(TapGesture().onEnded {
+                    NSApp.activate(ignoringOtherApps: true)
+                })
+                .help(updates.lastFailure ?? "")
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
             }
 
             Divider()
@@ -201,6 +214,16 @@ struct GeneralSettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                if let failure = updates.lastFailure, let since = updates.failingSince {
+                    Label {
+                        Text("Échec des vérifications depuis le \(since.formatted(date: .abbreviated, time: .shortened)) : \(failure)")
+                            + Text(updates.hasLongFailure ? " Si cela continue, contactez le support." : "")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                }
             }
 
             Section("Licence") {
@@ -213,10 +236,19 @@ struct GeneralSettingsView: View {
             }
 
             Section("Composants") {
-                LabeledContent("rclone", value: deps.rclonePath == nil ? "Non installé" : (deps.rcloneVersion ?? "Installé"))
+                LabeledContent("rclone") {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(deps.rclonePath == nil ? "Non installé" : (deps.rcloneVersion ?? "Installé"))
+                        if deps.rcloneNeedsAlignment {
+                            Text("Version validée : \(RcloneRelease.version)")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
                 LabeledContent("fuse-t", value: deps.fuseTInstalled ? "Installé" : "Non installé")
                 HStack {
-                    Button(deps.installingRclone ? "Mise à jour…" : "Mettre à jour rclone") {
+                    Button(deps.installingRclone ? "Installation…" : "Réinstaller rclone \(RcloneRelease.version)") {
                         Task { await deps.installRclone() }
                     }
                     .disabled(deps.installingRclone)
@@ -224,6 +256,11 @@ struct GeneralSettingsView: View {
                         model.showOnboarding = true
                         MainWindowOpener(openWindow: openWindow)()
                     }
+                }
+                if let error = deps.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
             }
 
@@ -246,6 +283,17 @@ struct GeneralSettingsView: View {
                 } label: {
                     Text("Journaux")
                     Text("En cas de problème, envoyez ce fichier au support. Il ne contient ni mot de passe ni clé de licence.")
+                }
+            }
+
+            Section {
+                LabeledContent {
+                    Button("Désinstaller…", role: .destructive) {
+                        Uninstaller.confirmAndRun(model: model)
+                    }
+                } label: {
+                    Text("Désinstaller NASLink")
+                    Text("Déconnecte vos NAS et supprime de ce Mac l'application, ses réglages, ses mots de passe et sa licence. Les fichiers de vos NAS ne sont pas touchés.")
                 }
             }
         }

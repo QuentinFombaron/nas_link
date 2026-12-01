@@ -48,6 +48,24 @@ enum Keychain {
     static func delete(account: String) {
         SecItemDelete(baseQuery(account) as CFDictionary)
     }
+
+    /// Supprime tous les mots de passe enregistrés par NASLink (désinstallation).
+    static func deleteAll() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ]
+        // Selon le type de trousseau, macOS ne supprime parfois qu'une entrée par appel :
+        // on recommence jusqu'à ce qu'il n'en reste plus (avec une limite de sécurité).
+        for _ in 0..<200 {
+            let status = SecItemDelete(query as CFDictionary)
+            if status == errSecItemNotFound { return }
+            if status != errSecSuccess {
+                Log.error("Suppression des mots de passe : \(describe(status))", .keychain)
+                return
+            }
+        }
+    }
 }
 
 // MARK: - Liste des NAS

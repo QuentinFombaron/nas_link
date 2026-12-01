@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.launch()
         let model = self.model
         model.updates.startAutomaticChecks()
+        // Après une mise à jour de NASLink qui change la version validée de rclone.
+        Task { await model.deps.alignRcloneIfNeeded() }
         Task {
             await model.mounts.syncWithSystem(model.store.configs)
             guard model.deps.allReady, model.license.isValid else { return }

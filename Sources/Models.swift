@@ -12,6 +12,8 @@ enum Prefs {
     static let createdMountFolders = "createdMountFolders"
     static let autoCheckUpdates = "autoCheckUpdates"
     static let lastUpdateCheck = "lastUpdateCheck"
+    static let updateFailingSince = "updateFailingSince"
+    static let lastUpdateError = "lastUpdateError"
     static let skippedUpdateVersion = "skippedUpdateVersion"
     static let pendingWhatsNewVersion = "pendingWhatsNewVersion"
     static let pendingWhatsNewNotes = "pendingWhatsNewNotes"

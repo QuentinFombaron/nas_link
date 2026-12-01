@@ -1,5 +1,11 @@
 # Historique des versions
 
+## 1.4.0
+
+- rclone : NASLink installe désormais la version testée avec lui (v1.76.0). Si une autre version est présente, elle est remplacée automatiquement au lancement. En cas d'indisponibilité du site de rclone, le téléchargement passe par GitHub.
+- Messages clairs quand Internet est coupé ou qu'un site est bloqué par le réseau, pour l'installation des composants comme pour les mises à jour. Les réglages indiquent depuis quand les vérifications échouent, et la barre des menus le signale après 30 jours.
+- Nouveau bouton « Désinstaller… » dans les réglages : déconnecte les NAS et supprime l'application, ses réglages, ses mots de passe et sa licence. Les fichiers des NAS ne sont pas touchés.
+
 ## 1.3.0
 
 - **Si vous avez la version 1.2.0 ou une plus ancienne, déconnectez vos NAS avant d'installer cette mise à jour.** Sinon, NASLink peut rester bloqué sur « Installation… ». Si c'est le cas, forcez-le à quitter (⌥⌘Échap) : la nouvelle version s'ouvre ensuite.

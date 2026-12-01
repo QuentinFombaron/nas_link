@@ -10,7 +10,27 @@ Dans le Terminal, depuis le dossier `NASLink` :
 ```
 xcrun swift outils/licence.swift init
 ```
-Cette commande crée votre clé secrète dans `~/Library/Application Support/NASLink-Licences/cle-secrete.txt` et prépare l'application. Sauvegardez ce fichier (clé USB, gestionnaire de mots de passe) : sans lui, vous ne pourrez plus créer de licences pour les copies déjà installées. Ne le donnez jamais à personne.
+Cette commande crée votre clé secrète dans `~/Library/Application Support/NASLink-Licences/cle-secrete.txt` et prépare l'application. Ne la donnez jamais à personne.
+
+Créez aussi le certificat de signature (une seule fois) :
+```
+./outils/certificat.sh
+```
+
+### Sauvegarder le dossier des secrets
+
+Le dossier `~/Library/Application Support/NASLink-Licences/` contient tout ce qui ne peut pas être recréé :
+
+- `cle-secrete.txt` : crée les licences et signe les mises à jour ;
+- `signature-code.p12` et `signature-code.motdepasse` : signent l'application ;
+- `registre-licences.csv` : la liste des licences données.
+
+Sans ce dossier, les copies installées refusent toute nouvelle mise à jour et vous ne pouvez plus créer de licence. Gardez-en au moins deux copies chiffrées, à deux endroits différents, et mettez-les à jour après chaque nouvelle licence (le registre change) :
+
+1. dans votre gestionnaire de mots de passe (1Password, Bitwarden…), en pièces jointes d'une note sécurisée ;
+2. sur une clé USB chiffrée (Utilitaire de disque, format APFS chiffré), rangée hors de votre bureau.
+
+Une copie dans un cloud (iCloud Drive, Google Drive…) est possible seulement dans une image disque chiffrée (Utilitaire de disque › Fichier › Nouvelle image › Image à partir d'un dossier, chiffrement AES 256 bits), avec un mot de passe conservé ailleurs. Ne déposez jamais ces fichiers en clair dans un cloud, un courriel ou un dépôt Git.
 
 ## Version
 
@@ -29,6 +49,16 @@ Les copies installées vérifient une fois par jour la dernière release GitHub 
    Le script compile, signe `NASLink.zip` (fichier `NASLink.zip.sig`), pousse le commit et crée la release `vX.Y.Z` avec ces deux fichiers. Il faut l'outil `gh` connecté à GitHub.
 
 Ne changez jamais de clé secrète : les copies installées refuseraient les mises à jour (et les licences). Les copies en 1.0.0 n'ont pas encore la mise à jour intégrée : installez-leur la 1.1.0 à la main une fois.
+
+Le dépôt GitHub `QuentinFombaron/nas_link` doit rester public, sous ce nom : c'est là que les copies installées cherchent leurs mises à jour. Si vous le renommez, le rendez privé ou le supprimez, elles ne peuvent plus se mettre à jour, et il faudra installer la nouvelle version à la main chez chaque client. Après 30 jours d'échecs, NASLink le signale dans sa barre des menus.
+
+### Changer de version de rclone
+
+NASLink installe toujours la même version de rclone, testée avec lui (`RcloneRelease` dans `Sources/Dependencies.swift`). Pour passer à une nouvelle version :
+
+1. Testez-la sur votre Mac.
+2. Remplacez le numéro et les deux empreintes (`osx-arm64` et `osx-amd64`) par ceux du fichier `https://downloads.rclone.org/vX.Y.Z/SHA256SUMS`.
+3. Publiez une mise à jour de NASLink : au lancement suivant, chaque copie installe la nouvelle version de rclone d'elle-même.
 
 ## Compiler l'application (une seule fois, sur votre Mac)
 
@@ -52,14 +82,23 @@ Xcode n'est pas nécessaire. L'application fonctionne sur Mac Apple Silicon et I
 
 Ensuite, le client se connecte depuis l'icône de la barre des menus, avec un simple interrupteur.
 
+Avant l'installation, faites signer au client le devis et les conditions générales de vente (`CGV.md`, à compléter une fois avec vos informations).
+
 ## Activer une licence
 
 1. Au premier lancement chez le client, NASLink affiche le code de ce Mac, par exemple `7K2M-9QXA-4RTB-H8CD`.
 2. Sur votre Mac, dans le dossier `NASLink` :
    ```
-   xcrun swift outils/licence.swift generer "Nom du client" 7K2M-9QXA-4RTB-H8CD
+   xcrun swift outils/licence.swift generer "Nom du client" 7K2M-9QXA-4RTB-H8CD "Mac mini accueil"
    ```
+   La note (dernier argument) est facultative.
 3. Copiez la clé affichée (une seule ligne) dans le champ « Clé de licence » et cliquez sur Activer.
+
+Chaque licence est inscrite automatiquement dans `registre-licences.csv`, à côté de la clé secrète : date, client, code du Mac, version de NASLink, note et clé. Le fichier s'ouvre dans Numbers ou Excel. Pour le consulter dans le Terminal :
+```
+xcrun swift outils/licence.swift registre            (toutes les licences)
+xcrun swift outils/licence.swift registre dupont     (recherche par nom, code ou note)
+```
 
 La clé ne fonctionne que sur ce Mac. Une copie de l'application sur un autre Mac affichera un autre code et redemandera une clé. Le code ne change pas avec les mises à jour de macOS, mais il change si la carte mère du Mac est remplacée : il suffit alors de générer une nouvelle clé.
 
@@ -73,6 +112,16 @@ Les clés sont signées avec votre clé secrète : personne ne peut en fabriquer
 - Quitter NASLink déconnecte proprement tous les NAS.
 - Dans Réglages (⌘, ou depuis la barre des menus), on peut masquer l'icône du Dock ou celle de la barre des menus. L'une des deux reste toujours visible.
 - Les réglages avancés (cache, mémoire des dossiers, méthode de montage, lecture seule, options rclone) s'appliquent à la connexion suivante.
+- Sans Internet, ou si le réseau bloque GitHub ou le site de rclone, NASLink explique le problème au lieu d'échouer en silence. rclone est téléchargé depuis son site officiel, puis depuis GitHub si le site ne répond pas.
+
+## Désinstaller
+
+Dans Réglages › Désinstaller NASLink. L'application déconnecte les NAS, puis supprime la liste des NAS, leurs mots de passe dans le trousseau, la licence, rclone, le cache, les journaux, les réglages et l'ouverture à la connexion. Elle se place enfin dans la corbeille. Les fichiers des NAS ne sont pas touchés. Si un fichier modifié n'a pas fini d'être envoyé au NAS, la désinstallation est refusée et rien n'est supprimé.
+
+fuse-t reste installé, car d'autres applications peuvent s'en servir. Pour le retirer aussi, dans le Terminal d'un compte administrateur :
+```
+sudo "/Library/Application Support/fuse-t/uninstall.sh"
+```
 
 ## Sécurité
 
@@ -92,3 +141,5 @@ Les clés sont signées avec votre clé secrète : personne ne peut en fabriquer
 - `outils/licence.swift` : votre outil de licences, à ne jamais transmettre au client
 - `Sources/LicensePublicKey.swift` : clé publique créée par `licence.swift init`. Elle peut être publiée sans risque et doit rester dans le dépôt
 - `publier.sh` : publication d'une mise à jour sur GitHub
+- `outils/certificat.sh` : création du certificat de signature (une seule fois)
+- `CGV.md` : modèle de conditions générales de vente et de licence, à compléter

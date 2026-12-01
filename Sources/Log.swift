@@ -50,6 +50,12 @@ enum Log {
         writer.flush()
     }
 
+    /// Arrête l'écriture dans le fichier (désinstallation) : le dossier des journaux
+    /// peut alors être supprimé sans être recréé. La Console macOS reste alimentée.
+    static func stopFileLogging() {
+        writer.stop()
+    }
+
     // MARK: Écriture
 
     private final class Writer: @unchecked Sendable {
@@ -57,6 +63,7 @@ enum Log {
         private let queue = DispatchQueue(label: "fr.naslink.log", qos: .utility)
         private var handle: FileHandle?
         private var size: UInt64 = 0
+        private var stopped = false
         private let formatter: DateFormatter = {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
@@ -76,7 +83,16 @@ enum Log {
             queue.sync { try? handle?.synchronize() }
         }
 
+        func stop() {
+            queue.sync {
+                stopped = true
+                try? handle?.close()
+                handle = nil
+            }
+        }
+
         private func write(_ data: Data) {
+            guard !stopped else { return }
             if handle == nil { open() }
             guard let handle else { return }
             if size + UInt64(data.count) > Log.maxSize {
