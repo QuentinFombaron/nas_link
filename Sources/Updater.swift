@@ -318,7 +318,11 @@ final class UpdateManager: ObservableObject {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
-        NSApp.terminate(nil)
+        // Pas d'appel direct à terminate : on est ici dans une tâche du thread principal.
+        // terminate y attendrait la déconnexion des NAS, qui est elle aussi une tâche du thread
+        // principal et ne pourrait donc jamais démarrer : l'application resterait bloquée.
+        // perform(afterDelay:) passe par la boucle d'événements, une fois cette tâche terminée.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 }
 
