@@ -17,6 +17,8 @@ struct NASDetailView: View {
     @State private var showLog = false
     @State private var cacheCleared = false
     @State private var passwordSaveTask: Task<Void, Never>?
+    /// Contenu actuel du trousseau : évite de réécrire un mot de passe inchangé.
+    @State private var storedPassword = ""
 
     private var state: MountState { mounts.state(for: config.id) }
 
@@ -122,7 +124,8 @@ struct NASDetailView: View {
         .formStyle(.grouped)
         .navigationTitle(config.name)
         .onAppear {
-            password = Keychain.load(account: config.id.uuidString) ?? ""
+            storedPassword = Keychain.load(account: config.id.uuidString) ?? ""
+            password = storedPassword
         }
         .onDisappear { flushPasswordSave() }
     }
@@ -218,11 +221,15 @@ struct NASDetailView: View {
     /// Enregistre le mot de passe dans le trousseau une demi-seconde après la dernière frappe.
     private func schedulePasswordSave(_ value: String) {
         passwordSaveTask?.cancel()
+        passwordSaveTask = nil
+        // Le chargement initial du champ déclenche aussi onChange : rien à enregistrer.
+        guard value != storedPassword else { return }
         let account = config.id.uuidString
         passwordSaveTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
             Keychain.save(value, account: account)
+            storedPassword = value
             passwordSaveTask = nil
         }
     }
@@ -232,7 +239,9 @@ struct NASDetailView: View {
         guard let task = passwordSaveTask else { return }
         task.cancel()
         passwordSaveTask = nil
+        guard password != storedPassword else { return }
         Keychain.save(password, account: config.id.uuidString)
+        storedPassword = password
     }
 
     // MARK: Test
@@ -245,8 +254,10 @@ struct NASDetailView: View {
 
         switch await Rclone.testConnection(config, password: password, rclone: rclone) {
         case .success(let count):
+            Log.info("« \(config.name) » : test de connexion réussi", .mount)
             testResult = (true, count == 1 ? "Connexion réussie, 1 dossier." : "Connexion réussie, \(count) dossiers.")
         case .failure(let error):
+            Log.error("« \(config.name) » : test de connexion : \(error.message)", .mount)
             testResult = (false, error.message)
         }
     }

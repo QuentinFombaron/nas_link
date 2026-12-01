@@ -8,3 +8,7 @@ build/
 # Ne jamais versionner une clé secrète de licence
 cle-secrete.txt
 *.key
+
+# Certificat de signature (rangé hors du dépôt, ne jamais versionner)
+*.p12
+*.motdepasse

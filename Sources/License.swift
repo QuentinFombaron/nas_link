@@ -129,8 +129,10 @@ final class LicenseManager: ObservableObject {
             try? key.trimmingCharacters(in: .whitespacesAndNewlines)
                 .write(to: fileURL, atomically: true, encoding: .utf8)
             status = result
+            Log.info("Licence activée", .license)
             return nil
         case .invalid(let message):
+            Log.error("Activation refusée : \(message)", .license)
             return message
         case .missing:
             return "Saisissez une clé de licence."

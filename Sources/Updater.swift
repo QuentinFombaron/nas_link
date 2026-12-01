@@ -149,6 +149,7 @@ final class UpdateManager: ObservableObject {
                 return
             }
             phase = .idle
+            Log.info("Version \(release.version) disponible", .update)
             let skipped = UserDefaults.standard.string(forKey: Prefs.skippedUpdateVersion)
             // Une version ignorée ne réapparaît que si l'utilisateur vérifie lui-même.
             if userInitiated || skipped != release.version {
@@ -159,6 +160,7 @@ final class UpdateManager: ObservableObject {
                 }
             }
         } catch {
+            Log.error("Vérification des mises à jour : \(error.localizedDescription)", .update)
             phase = userInitiated ? .failed(error.localizedDescription) : .idle
         }
     }
@@ -222,6 +224,7 @@ final class UpdateManager: ObservableObject {
     func install() async {
         guard let release = available, !isBusy else { return }
         phase = .downloading
+        Log.info("Installation de la version \(release.version)", .update)
         let fm = FileManager.default
         var staging: URL?
 
@@ -294,8 +297,11 @@ final class UpdateManager: ObservableObject {
             try? fm.removeItem(at: work)
             staging = nil
 
+            Log.info("Version \(release.version) en place, redémarrage", .update)
+            Log.flush()
             try relaunch(appURL)
         } catch {
+            Log.error("Installation de la mise à jour : \(error.localizedDescription)", .update)
             if let staging { try? fm.removeItem(at: staging) }
             UserDefaults.standard.removeObject(forKey: Prefs.pendingWhatsNewVersion)
             UserDefaults.standard.removeObject(forKey: Prefs.pendingWhatsNewNotes)

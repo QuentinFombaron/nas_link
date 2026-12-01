@@ -28,6 +28,14 @@ if [ ! -f Sources/LicensePublicKey.swift ]; then
   exit 1
 fi
 
+SIGN_P12="$HOME/Library/Application Support/NASLink-Licences/signature-code.p12"
+SIGN_PASS_FILE="$HOME/Library/Application Support/NASLink-Licences/signature-code.motdepasse"
+if [ ! -f "$SIGN_P12" ] || [ ! -f "$SIGN_PASS_FILE" ]; then
+  echo "Le certificat de signature n'est pas encore créé. Lancez d'abord :"
+  echo "  ./outils/certificat.sh"
+  exit 1
+fi
+
 SDK="$(xcrun --show-sdk-path --sdk macosx)"
 rm -rf "$BUILD_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
@@ -76,8 +84,26 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "Signature locale…"
-codesign --force --deep --sign - "$APP_DIR"
+echo "Signature…"
+# Le certificat est chargé dans un trousseau temporaire, supprimé juste après :
+# le trousseau de session n'est jamais modifié.
+SIGN_DIR="$(mktemp -d)"
+SIGN_KEYCHAIN="$SIGN_DIR/signature.keychain-db"
+SIGN_KEYCHAIN_PASS="$(openssl rand -hex 16)"
+cleanup_signing() {
+  security delete-keychain "$SIGN_KEYCHAIN" 2>/dev/null || true
+  rm -rf "$SIGN_DIR"
+}
+trap cleanup_signing EXIT
+security create-keychain -p "$SIGN_KEYCHAIN_PASS" "$SIGN_KEYCHAIN"
+security set-keychain-settings "$SIGN_KEYCHAIN"
+security unlock-keychain -p "$SIGN_KEYCHAIN_PASS" "$SIGN_KEYCHAIN"
+security import "$SIGN_P12" -k "$SIGN_KEYCHAIN" -P "$(cat "$SIGN_PASS_FILE")" -T /usr/bin/codesign >/dev/null
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$SIGN_KEYCHAIN_PASS" "$SIGN_KEYCHAIN" >/dev/null
+SIGN_ID="$(security find-certificate -a -Z "$SIGN_KEYCHAIN" | awk '/SHA-1 hash:/ { print $3; exit }')"
+codesign --force --deep --keychain "$SIGN_KEYCHAIN" --sign "$SIGN_ID" "$APP_DIR"
+cleanup_signing
+trap - EXIT
 
 echo "Création de l'archive…"
 (cd "$BUILD_DIR" && ditto -c -k --keepParent "$APP_NAME.app" "$APP_NAME.zip")

@@ -241,6 +241,12 @@ struct GeneralSettingsView: View {
                         AppAbout.show(customer: license.customer)
                     }
                 }
+                LabeledContent {
+                    Button("Exporter les journaux…") { model.exportLogs() }
+                } label: {
+                    Text("Journaux")
+                    Text("En cas de problème, envoyez ce fichier au support. Il ne contient ni mot de passe ni clé de licence.")
+                }
             }
         }
         .formStyle(.grouped)

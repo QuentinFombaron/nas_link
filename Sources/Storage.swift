@@ -23,7 +23,8 @@ enum Keychain {
         // Lisible seulement Mac déverrouillé, jamais synchronisé ni migré vers un autre Mac.
         query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         query[kSecAttrLabel as String] = "NASLink (WebDAV)"
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status != errSecSuccess { Log.error("Enregistrement du mot de passe : \(describe(status))", .keychain) }
     }
 
     static func load(account: String) -> String? {
@@ -31,9 +32,17 @@ enum Keychain {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            Log.error("Lecture du mot de passe : \(describe(status))", .keychain)
+        }
+        guard status == errSecSuccess, let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    private static func describe(_ status: OSStatus) -> String {
+        let text = SecCopyErrorMessageString(status, nil) as String? ?? "erreur inconnue"
+        return "\(text) (\(status))"
     }
 
     static func delete(account: String) {

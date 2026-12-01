@@ -126,8 +126,10 @@ final class DependencyManager: ObservableObject {
             } else {
                 try FileManager.default.moveItem(at: binary, to: destination)
             }
+            Log.info("rclone installé", .deps)
             refresh()
         } catch {
+            Log.error("Installation de rclone : \(error.localizedDescription)", .deps)
             lastError = error.localizedDescription
         }
     }
@@ -187,6 +189,7 @@ final class DependencyManager: ObservableObject {
             }
             NSWorkspace.shared.open(destination)
         } catch {
+            Log.error("Installation de fuse-t : \(error.localizedDescription)", .deps)
             lastError = error.localizedDescription + " Vous pouvez aussi le télécharger depuis la page officielle."
             openFuseTReleasesPage()
         }

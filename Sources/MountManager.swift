@@ -39,6 +39,17 @@ final class MountManager: ObservableObject {
 
     func state(for id: UUID) -> MountState { states[id] ?? .disconnected }
 
+    /// Change l'état d'un NAS et le note dans le journal.
+    private func setState(_ state: MountState, _ config: NASConfig) {
+        states[config.id] = state
+        switch state {
+        case .failed(let message):
+            Log.error("« \(config.name) » : \(message.replacingOccurrences(of: "\n", with: " "))", .mount)
+        default:
+            Log.info("« \(config.name) » : \(state.label)", .mount)
+        }
+    }
+
     var hasActiveMounts: Bool {
         states.values.contains { $0 == .connected || $0 == .connecting } || !processes.isEmpty
     }
@@ -49,7 +60,7 @@ final class MountManager: ObservableObject {
     func syncWithSystem(_ configs: [NASConfig]) async {
         for config in configs where processes[config.id] == nil && config.folderIssue == nil {
             if await MountInfo.isMountPointAsync(config.mountPoint.path) {
-                states[config.id] = .connected
+                setState(.connected, config)
             }
         }
     }
@@ -72,29 +83,29 @@ final class MountManager: ObservableObject {
         guard !state(for: id).isBusy else { return }
 
         guard license.isValid else {
-            states[id] = .failed("NASLink n'est pas activé sur ce Mac.")
+            setState(.failed("NASLink n'est pas activé sur ce Mac."), config)
             return
         }
         guard let rclone = deps.rclonePath, deps.fuseTInstalled else {
-            states[id] = .failed("L'installation n'est pas terminée. Ouvrez l'assistant d'installation.")
+            setState(.failed("L'installation n'est pas terminée. Ouvrez l'assistant d'installation."), config)
             return
         }
         if let issue = config.validationIssue {
-            states[id] = .failed(issue)
+            setState(.failed(issue), config)
             return
         }
         guard let password = Keychain.load(account: id.uuidString), !password.isEmpty else {
-            states[id] = .failed("Saisissez le mot de passe du NAS.")
+            setState(.failed("Saisissez le mot de passe du NAS."), config)
             return
         }
 
-        states[id] = .connecting
+        setState(.connecting, config)
         logs[id] = []
 
         do {
             try await prepareMountFolder(config)
         } catch {
-            states[id] = .failed(error.localizedDescription)
+            setState(.failed(error.localizedDescription), config)
             return
         }
         if states[id] == .connected { return }
@@ -103,7 +114,7 @@ final class MountManager: ObservableObject {
         do {
             env = try await Rclone.environment(for: config, password: password, rclone: rclone)
         } catch {
-            states[id] = .failed(error.localizedDescription)
+            setState(.failed(error.localizedDescription), config)
             await removeMountFolderIfOurs(config)
             return
         }
@@ -119,7 +130,7 @@ final class MountManager: ObservableObject {
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-            Task { @MainActor in self?.appendLog(id, text) }
+            Task { @MainActor in self?.appendLog(id, text, name: config.name) }
         }
         process.terminationHandler = { [weak self] proc in
             pipe.fileHandleForReading.readabilityHandler = nil
@@ -130,11 +141,12 @@ final class MountManager: ObservableObject {
         do {
             try process.run()
         } catch {
-            states[id] = .failed("Impossible de lancer rclone : \(error.localizedDescription)")
+            setState(.failed("Impossible de lancer rclone : \(error.localizedDescription)"), config)
             await removeMountFolderIfOurs(config)
             return
         }
         processes[id] = process
+        Log.info("« \(config.name) » : rclone \(process.arguments?.joined(separator: " ") ?? "")", .mount)
 
         // Attend que le volume apparaisse (30 s maximum).
         let mountPath = config.mountPoint.path
@@ -142,7 +154,7 @@ final class MountManager: ObservableObject {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard process.isRunning else { return } // processEnded gère l'erreur
             if await MountInfo.isMountPointAsync(mountPath) {
-                states[id] = .connected
+                setState(.connected, config)
                 if Prefs.bool(Prefs.openFinderOnConnect, default: true) {
                     NSWorkspace.shared.open(config.mountPoint)
                 }
@@ -152,13 +164,13 @@ final class MountManager: ObservableObject {
 
         stopping.insert(id)
         process.terminate()
-        states[id] = .failed("Le NAS n'a pas répondu à temps. Vérifiez l'adresse et votre connexion.")
+        setState(.failed("Le NAS n'a pas répondu à temps. Vérifiez l'adresse et votre connexion."), config)
     }
 
     func disconnect(_ config: NASConfig) async {
         let id = config.id
         let mountPath = config.mountPoint.path
-        states[id] = .disconnecting
+        setState(.disconnecting, config)
         stopping.insert(id)
         defer { stopping.remove(id) }
 
@@ -171,17 +183,20 @@ final class MountManager: ObservableObject {
         }
 
         if await MountInfo.isMountPointAsync(mountPath) {
-            _ = await Shell.run("/sbin/umount", [mountPath], timeout: 10)
+            Log.info("« \(config.name) » : rclone n'a pas démonté le volume, essai avec umount", .mount)
+            let result = await Shell.run("/sbin/umount", [mountPath], timeout: 10)
+            if result.status != 0 { Log.error("umount : \(result.lastErrorLine)", .mount) }
         }
         if await MountInfo.isMountPointAsync(mountPath) {
-            _ = await Shell.run("/usr/sbin/diskutil", ["unmount", "force", mountPath], timeout: 15)
+            let result = await Shell.run("/usr/sbin/diskutil", ["unmount", "force", mountPath], timeout: 15)
+            Log.info("« \(config.name) » : démontage forcé, code \(result.status) \(result.lastErrorLine)", .mount)
         }
 
         if await MountInfo.isMountPointAsync(mountPath) {
-            states[id] = .failed("Le volume est encore utilisé. Fermez les fichiers ouverts depuis le NAS puis réessayez.")
+            setState(.failed("Le volume est encore utilisé. Fermez les fichiers ouverts depuis le NAS puis réessayez."), config)
         } else {
             processes[id] = nil
-            states[id] = .disconnected
+            setState(.disconnected, config)
             await removeMountFolderIfOurs(config)
         }
     }
@@ -216,7 +231,7 @@ final class MountManager: ObservableObject {
         let path = mountPoint.path
 
         if await MountInfo.isMountPointAsync(path) {
-            states[config.id] = .connected
+            setState(.connected, config)
             return
         }
 
@@ -262,9 +277,11 @@ final class MountManager: ObservableObject {
 
     // MARK: Suivi du processus
 
-    private func appendLog(_ id: UUID, _ text: String) {
+    private func appendLog(_ id: UUID, _ text: String, name: String) {
         var lines = logs[id] ?? []
-        lines += text.split(separator: "\n").map(String.init)
+        let new = text.split(separator: "\n").map(String.init)
+        for line in new { Log.info("« \(name) » \(line)", .rclone) }
+        lines += new
         if lines.count > 300 { lines.removeFirst(lines.count - 300) }
         logs[id] = lines
     }
@@ -274,6 +291,7 @@ final class MountManager: ObservableObject {
         // Ignore un processus déjà pris en charge par disconnect().
         guard processes[id] === process else { return }
         processes[id] = nil
+        Log.info("« \(config.name) » : rclone terminé (code \(status))", .mount)
 
         if stopping.contains(id) {
             // Arrêt volontaire : disconnect() ou le délai dépassé s'occupent du reste.
@@ -291,7 +309,7 @@ final class MountManager: ObservableObject {
         if config.advanced.backend == .fskit {
             message += "\nSi le problème persiste, vérifiez que l'extension FSKit de fuse-t est activée."
         }
-        states[id] = .failed(message)
+        setState(.failed(message), config)
         await removeMountFolderIfOurs(config)
     }
 

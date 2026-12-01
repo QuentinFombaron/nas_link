@@ -1,5 +1,12 @@
 # Historique des versions
 
+## 1.3.0
+
+- **Si vous avez la version 1.2.0 ou une plus ancienne, déconnectez vos NAS avant d'installer cette mise à jour.** Sinon, NASLink peut rester bloqué sur « Installation… ». Si c'est le cas, forcez-le à quitter (⌥⌘Échap) : la nouvelle version s'ouvre ensuite.
+- Trousseau : au premier lancement de cette version, macOS demande une dernière fois l'accès au mot de passe de vos NAS. Choisissez « Toujours autoriser » : la demande ne reviendra plus, même après les prochaines mises à jour.
+- Journaux pour le support : en cas de problème, utilisez « Exporter les journaux… » dans Réglages › À propos ou dans le menu Aide, puis envoyez le fichier au support. Il ne contient ni mot de passe ni clé de licence.
+- Ouvrir la page d'un NAS ne réécrit plus son mot de passe dans le trousseau.
+
 ## 1.2.1
 
 - **Avant d'installer cette mise à jour, déconnectez vos NAS.** Sinon, NASLink peut rester bloqué sur « Installation… ». Si c'est le cas, forcez-le à quitter (⌥⌘Échap) : la nouvelle version s'ouvre ensuite.

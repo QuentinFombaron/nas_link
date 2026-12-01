@@ -26,6 +26,41 @@ final class AppModel: ObservableObject {
     func addNAS() {
         selection = store.add().id
     }
+
+    /// Exporte les journaux avec un résumé de la configuration, pour le support.
+    func exportLogs() {
+        Log.export(summary: supportSummary())
+    }
+
+    /// Versions et réglages utiles au diagnostic. Ni mot de passe, ni identifiant, ni clé de licence.
+    private func supportSummary() -> String {
+        var lines = [
+            "NASLink \(AppVersion.current) (build \(AppVersion.build))",
+            "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "rclone : \(deps.rclonePath == nil ? "non installé" : (deps.rcloneVersion ?? "version inconnue"))",
+            "fuse-t : \(deps.fuseTInstalled ? "installé" : "non installé")",
+            "Licence : \(license.isValid ? "activée" : "non activée")",
+            "",
+            "NAS configurés : \(store.configs.count)",
+        ]
+        for config in store.configs {
+            // L'adresse sans identifiant éventuel (https://utilisateur@hôte).
+            var address = config.trimmedURL
+            if var parts = URLComponents(string: address) {
+                parts.user = nil
+                parts.password = nil
+                address = parts.string ?? address
+            }
+            let a = config.advanced
+            lines.append("""
+                - \(config.name) : \(address)
+                  état : \(mounts.state(for: config.id).label) · connexion auto : \(config.autoConnect ? "oui" : "non")
+                  montage : \(a.backend.rawValue) · cache \(a.cacheMode.rawValue), \(a.cacheMaxSizeGB) Go, \(a.cacheMaxAgeHours) h · lecture seule : \(a.readOnly ? "oui" : "non")
+                  options supplémentaires : \(a.extraArguments.isEmpty ? "aucune" : a.extraArguments)
+                """)
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
 }
 
 @MainActor
@@ -42,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Log.launch()
         let model = self.model
         model.updates.startAutomaticChecks()
         Task {
@@ -56,10 +92,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.mounts.hasActiveMounts else { return .terminateNow }
+        Log.info("Fermeture de NASLink")
+        guard model.mounts.hasActiveMounts else {
+            Log.flush()
+            return .terminateNow
+        }
         let model = self.model
         Task {
             await model.mounts.disconnectAll(model.store.configs)
+            Log.flush()
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -90,6 +131,14 @@ struct NASLinkApp: App {
             }
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updates: appDelegate.model.updates)
+            }
+            CommandGroup(replacing: .help) {
+                Button("Exporter les journaux pour le support…") {
+                    appDelegate.model.exportLogs()
+                }
+                Button("Écrire au support") {
+                    NSWorkspace.shared.open(URL(string: "mailto:\(AppAbout.supportEmail)")!)
+                }
             }
         }
 
